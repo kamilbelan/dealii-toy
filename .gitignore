@@ -1,0 +1,10 @@
+.direnv/
+build/
+.cache/
+box.sif
+*.vtu
+*.pvtu
+*.vtk
+data/slurm-*.out
+code-gallery/
+compile_commands.json

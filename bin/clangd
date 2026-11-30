@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# clangd from inside the container: only there do the compiler and deal.II's
+# headers exist. .envrc puts bin/ first on PATH, so an editor started in this
+# project runs this one instead of the host's clangd.
+#
+# clangd answers with container paths (/usr/local/include/deal.II/...),
+# which do not exist on the host. A copy of deal.II's headers in
+# .cache/include plus --path-mappings turns them into host paths, so
+# go-to-definition into deal.II works. Other system headers (std, PETSc,
+# Trilinos) have no host copy; jumping there opens an empty buffer.
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+inc=$root/.cache/include
+
+if [ ! -d "$inc/deal.II" ]; then
+  # shellcheck disable=SC2016  # $1 is expanded by the inner sh
+  "$root/box" sh -c 'mkdir -p "$1" && cp -r /usr/local/include/deal.II "$1/"' sh "$inc" </dev/null >&2
+fi
+
+exec "$root/box" clangd --path-mappings="$inc=/usr/local/include" "$@"

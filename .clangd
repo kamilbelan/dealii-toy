@@ -1,0 +1,3 @@
+# The compile database lives in the debug build tree, not build/.
+CompileFlags:
+  CompilationDatabase: build/debug

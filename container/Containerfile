@@ -1,0 +1,50 @@
+# The project's environment: official deal.II image plus the tools for
+# working in it. `make image` builds it, `make sif` turns it into the
+# box.sif the clusters run.
+#
+# The base already has deal.II 9.7.1 (debug + release libraries) with MPI
+# (OpenMPI 4.1.6), p4est, PETSc, SLEPc, Trilinos, MUMPS, UMFPACK, HDF5, VTK
+# and the gmsh API, plus g++ 13, cmake, ninja, gdb, valgrind, gmsh and
+# clang-format.
+#
+# Pinned by digest (the amd64 image), so a rebuild next year gets the same
+# deal.II. To move on, pick a tag at hub.docker.com/r/dealii/dealii/tags and
+#   podman pull docker.io/dealii/dealii:<tag>
+#   podman image inspect --format "{{.Digest}}" docker.io/dealii/dealii:<tag>
+FROM docker.io/dealii/dealii:v9.7.1-noble@sha256:d6cb65b099262a53ad6e2fa855dfce6bcfcbc6d62d70a1d270e794257d122b6f
+
+USER root
+
+# ccache: deal.II programs are slow to compile; `make clean` stops costing that.
+# Nothing else from apt: Ubuntu's clangd/clang-tidy drag in a newer gcc-13
+# and libstdc++ than the ones deal.II was built with, and the compiler must
+# stay exactly the base image's.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ccache \
+ && rm -rf /var/lib/apt/lists/*
+
+# clangd, the editor's language server, run in here by bin/clangd: the
+# self-contained upstream release, with clang-tidy built in (--clang-tidy).
+ADD --checksum=sha256:e53b1a96196095faedb7642cf64964f7fb9ad4a0c1f00dd2c172a3d9dcbafdfd \
+    https://github.com/clangd/clangd/releases/download/23.1.0/clangd-linux-23.1.0.zip \
+    /tmp/clangd.zip
+RUN python3 -m zipfile -e /tmp/clangd.zip /opt \
+ && chmod 755 /opt/clangd_23.1.0/bin/clangd \
+ && ln -s /opt/clangd_23.1.0/bin/clangd /usr/local/bin/clangd \
+ && rm /tmp/clangd.zip
+
+# deal.II's gdb pretty-printers (Tensor, Point, Vector, ...), loaded by every
+# gdb in the image: the source tree ships them but nothing enables them.
+RUN install -D -m 644 /usr/src/dealii-*/contrib/utilities/dotgdbinit.py \
+      /etc/gdb/gdbinit.d/dealii.gdb
+
+# The base disables OpenMPI's shared-memory transport (`^vader`) because
+# Docker's /dev/shm is tiny; on one cluster node that pushes every message
+# through TCP. ./box gives podman a big enough /dev/shm, and apptainer uses
+# the host's. openib is the deprecated InfiniBand path — UCX replaces it.
+ENV OMPI_MCA_btl=^openib
+
+# Marks "inside the box": ./box and the Makefile run commands directly.
+ENV DEALII_BOX=1
+
+USER dealii

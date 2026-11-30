@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# box — run a command inside this project's deal.II container.
+#
+#   ./box                  interactive shell
+#   ./box make run NP=4    any command, in the current directory
+#   ./box --build-image    build the image from container/Containerfile (podman)
+#   ./box --build-sif      convert that image to box.sif for the clusters
+#
+# The runtime is podman where it exists (the laptop), otherwise apptainer or
+# singularity running box.sif (the clusters); BOX_RUNTIME overrides. Either
+# way the project is mounted at its own path, so build trees, gdb and clangd
+# see the same file names inside and out. Inside the container already
+# (DEALII_BOX is set by the image) the command just runs.
+#
+# Environment: BOX_RUNTIME, BOX_IMAGE (podman image name), BOX_SIF (path),
+# BOX_BIND (extra apptainer binds, e.g. a scratch directory).
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# One image per project, named after its folder: the Containerfile is the
+# project's own and may diverge. Identical layers are stored once.
+name=$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9._\n-' '-')
+image=${BOX_IMAGE:-localhost/dealii-box-$name}
+sif=${BOX_SIF:-$root/box.sif}
+
+die() {
+  echo "box: $*" >&2
+  exit 1
+}
+
+case ${1:-} in
+  --build-image)
+    podman build --tag "$image" "$root/container"
+    # bin/clangd's host copy of the headers may now be another deal.II.
+    rm -rf "$root/.cache/include"
+    exit 0
+    ;;
+  --build-sif)
+    command -v apptainer >/dev/null || die "apptainer not found"
+    podman image exists "$image" || die "no image $image; run 'make image' first"
+    # The image is ~9 GB and apptainer unpacks it once more before
+    # squashing; keep both on the project's disk rather than in /tmp.
+    tar=$root/build/box.tar
+    export APPTAINER_TMPDIR=$root/build/sif-tmp
+    mkdir -p "$APPTAINER_TMPDIR"
+    podman save --format docker-archive --output "$tar" "$image"
+    apptainer build --force "$sif" "docker-archive:$tar"
+    rm -rf "$tar" "$APPTAINER_TMPDIR"
+    echo "box: wrote $sif — copy it next to this project on the cluster"
+    exit 0
+    ;;
+esac
+
+[ $# -eq 0 ] && set -- bash
+
+if [ -n "${DEALII_BOX:-}" ]; then
+  exec "$@"
+fi
+
+runtime=${BOX_RUNTIME:-}
+if [ -z "$runtime" ]; then
+  for r in podman apptainer singularity; do
+    if command -v "$r" >/dev/null; then
+      runtime=$r
+      break
+    fi
+  done
+fi
+[ -n "$runtime" ] || die "neither podman nor apptainer/singularity found"
+
+case $runtime in
+  podman)
+    podman image exists "$image" || die "no image $image; run 'make image' first"
+    case $PWD/ in
+      "$root"/*) ;;
+      *) die "run me from inside $root" ;;
+    esac
+    # HOME inside is a project-local directory: shell history and ccache
+    # persist between runs without the container seeing the real home.
+    mkdir -p "$root/.cache/home"
+    flags=(
+      --rm --interactive --init
+      --hostname box
+      --userns keep-id
+      --user "$(id -u):$(id -g)"
+      --volume "$root:$root"
+      --workdir "$PWD"
+      --env HOME="$root/.cache/home"
+      --env TERM="${TERM:-xterm}"
+      # gdb needs ptrace and personality() (to turn ASLR off); OpenMPI's
+      # shared-memory transport needs ptrace between ranks too.
+      --cap-add SYS_PTRACE
+      --security-opt seccomp=unconfined
+      # podman's default /dev/shm is 64 MB, too small for MPI ranks.
+      --shm-size 2g
+      # A laptop has few cores; let `make run NP=8` start anyway.
+      --env OMPI_MCA_rmaps_base_oversubscribe=1
+    )
+    if [ -t 0 ] && [ -t 1 ]; then
+      flags+=(--tty)
+    fi
+    exec podman run "${flags[@]}" "$image" "$@"
+    ;;
+  apptainer | singularity)
+    [ -f "$sif" ] || die "no $sif; run 'make sif' on the laptop and copy it here"
+    binds=$root${BOX_BIND:+,$BOX_BIND}
+    exec "$runtime" exec --bind "$binds" "$sif" "$@"
+    ;;
+  *)
+    die "unknown BOX_RUNTIME '$runtime'"
+    ;;
+esac
