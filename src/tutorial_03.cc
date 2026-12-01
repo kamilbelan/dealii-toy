@@ -47,7 +47,7 @@ private:
   void
   solve();
   void
-                       output_results() const;
+                       output_results(const unsigned int refinement) const;
   Triangulation<2>     triangulation;
   const FE_Q<2>        fe;
   DoFHandler<2>        dof_handler;
@@ -68,10 +68,6 @@ void
 Step3::make_grid()
 {
   GridGenerator::hyper_cube(triangulation, -1, 1);
-  triangulation.refine_global(n_refinment_steps);
-
-  std::cout << "Number of active cells: " << triangulation.n_active_cells()
-            << std::endl;
 }
 
 void
@@ -172,7 +168,7 @@ Step3::solve()
 }
 
 void
-Step3::output_results() const
+Step3::output_results(const unsigned int refinement) const
 {
   DataOut<2> data_out;
   data_out.attach_dof_handler(dof_handler);
@@ -181,8 +177,8 @@ Step3::output_results() const
 
   // The .h5 holds the arrays, the .xdmf describes them for ParaView; open the
   // .xdmf. It refers to the .h5 by name only, relative to its own folder.
-  const std::string output_dir = "data/tutorial_03/";
-  const std::string basename = "solution_" + std::to_string(n_refinment_steps);
+  const std::string output_dir  = "data/tutorial_03/";
+  const std::string basename    = "solution_" + std::to_string(refinement);
   const std::string filename_h5 = output_dir + basename + ".h5";
 
   DataOutBase::DataOutFilterFlags flags(true, true);
@@ -217,10 +213,19 @@ void
 Step3::run()
 {
   make_grid();
-  setup_system();
-  assemble_system();
-  solve();
-  output_results();
+
+  for (unsigned int refinement = 1; refinement <= n_refinment_steps;
+       ++refinement)
+    {
+      triangulation.refine_global(1);
+      std::cout << "Refinement " << refinement << ":"
+                << triangulation.n_active_cells() << "active cells"
+                << std::endl;
+      setup_system();
+      assemble_system();
+      solve();
+      output_results(refinement);
+    }
 }
 
 int
@@ -228,10 +233,10 @@ main(int argc, char *argv[])
 {
   Utilities::MPI::MPI_InitFinalize mpi_initializations(argc, argv, 1);
   // checks if argc > 1, ie if there are any arguments given
-  // if there are, convert argv[1] to int and pass to n_refinments; 9 is the
+  // if there are, convert argv[1] to int and pass to n_refinments; 5 is the
   // default number
   const unsigned int n_refinments =
-    (argc > 1) ? Utilities::string_to_int(argv[1]) : 9;
+    (argc > 1) ? Utilities::string_to_int(argv[1]) : 5;
   Step3 poisson_problem(n_refinments);
   poisson_problem.run();
   return 0;
