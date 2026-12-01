@@ -1,8 +1,12 @@
 using HDF5, CairoMakie
 
-# Paths relative to the project root, so the script runs from any folder
+# Paths relative to the project root, so the script runs from any folder.
+# Without an argument, plot the finest level in data/tutorial_03/
 root = joinpath(@__DIR__, "..")
-file = get(ARGS, 1, joinpath(root, "data", "tutorial_03", "solution_9.h5"))
+dir = joinpath(root, "data", "tutorial_03")
+matches = filter(!isnothing, match.(r"^solution_(\d+)\.h5$", readdir(dir)))
+finest = maximum(parse(Int, m[1]) for m in matches)
+file = get(ARGS, 1, joinpath(dir, "solution_$finest.h5"))
 nodes, cells, u = h5open(file) do f
     read(f, "nodes"), read(f, "cells"), vec(read(f, "solution"))
 end

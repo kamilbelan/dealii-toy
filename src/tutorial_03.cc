@@ -47,7 +47,7 @@ private:
   void
   solve();
   void
-                       output_results(const unsigned int refinement) const;
+                       output_results(const unsigned int refinement);
   Triangulation<2>     triangulation;
   const FE_Q<2>        fe;
   DoFHandler<2>        dof_handler;
@@ -56,6 +56,9 @@ private:
   Vector<double>       solution;
   Vector<double>       system_rhs;
   unsigned int         n_refinment_steps;
+  // One entry per refinement level, all listed in
+  // data/tutorial_03/solutions.xdmf
+  std::vector<XDMFEntry> xdmf_entries;
 };
 
 Step3::Step3(const unsigned int n_refinment_steps)
@@ -168,15 +171,17 @@ Step3::solve()
 }
 
 void
-Step3::output_results(const unsigned int refinement) const
+Step3::output_results(const unsigned int refinement)
 {
   DataOut<2> data_out;
   data_out.attach_dof_handler(dof_handler);
   data_out.add_data_vector(solution, "solution");
   data_out.build_patches();
 
-  // The .h5 holds the arrays, the .xdmf describes them for ParaView; open the
-  // .xdmf. It refers to the .h5 by name only, relative to its own folder.
+  // Each level's arrays go into their own .h5; solutions.xdmf describes all
+  // of them for ParaView, with the level as "time", so the time slider steps
+  // through the refinements. It refers to each .h5 by name only, relative to
+  // its own folder.
   const std::string output_dir  = "data/tutorial_03/";
   const std::string basename    = "solution_" + std::to_string(refinement);
   const std::string filename_h5 = output_dir + basename + ".h5";
@@ -186,12 +191,14 @@ Step3::output_results(const unsigned int refinement) const
   data_out.write_filtered_data(data_filter);
   data_out.write_hdf5_parallel(data_filter, filename_h5, MPI_COMM_WORLD);
 
-  const XDMFEntry xdmf_entry = data_out.create_xdmf_entry(data_filter,
-                                                          basename + ".h5",
-                                                          /*time = */ 0.,
-                                                          MPI_COMM_WORLD);
-  data_out.write_xdmf_file({xdmf_entry},
-                           output_dir + basename + ".xdmf",
+  xdmf_entries.push_back(data_out.create_xdmf_entry(data_filter,
+                                                    basename + ".h5",
+                                                    /*time = */ refinement,
+                                                    MPI_COMM_WORLD));
+  // Rewritten after every level, so a run that stops early still leaves a
+  // file listing the levels that finished
+  data_out.write_xdmf_file(xdmf_entries,
+                           output_dir + "solutions.xdmf",
                            MPI_COMM_WORLD);
 
   HDF5::File     data_file(filename_h5,
@@ -218,8 +225,8 @@ Step3::run()
        ++refinement)
     {
       triangulation.refine_global(1);
-      std::cout << "Refinement " << refinement << ":"
-                << triangulation.n_active_cells() << "active cells"
+      std::cout << "Refinement " << refinement << ": "
+                << triangulation.n_active_cells() << " active cells"
                 << std::endl;
       setup_system();
       assemble_system();
