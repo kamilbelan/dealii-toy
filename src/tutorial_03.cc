@@ -1,4 +1,6 @@
 #include <deal.II/base/function.h>
+#include <deal.II/base/hdf5.h>
+#include <deal.II/base/mpi.h>
 #include <deal.II/base/quadrature_lib.h>
 
 #include <deal.II/dofs/dof_handler.h>
@@ -24,7 +26,6 @@
 #include <deal.II/numerics/vector_tools.h>
 #include <deal.II/numerics/vector_tools_boundary.h>
 
-#include <fstream>
 #include <iostream>
 
 using namespace dealii;
@@ -32,7 +33,7 @@ using namespace dealii;
 class Step3
 {
 public:
-  Step3();
+  Step3(const unsigned int n_refinment_steps);
   void
   run();
 
@@ -54,18 +55,20 @@ private:
   SparseMatrix<double> system_matrix;
   Vector<double>       solution;
   Vector<double>       system_rhs;
+  unsigned int         n_refinment_steps;
 };
 
-Step3::Step3()
+Step3::Step3(const unsigned int n_refinment_steps)
   : fe(/*polynomial degree = */ 1)
   , dof_handler(triangulation)
+  , n_refinment_steps(n_refinment_steps)
 {}
 
 void
 Step3::make_grid()
 {
   GridGenerator::hyper_cube(triangulation, -1, 1);
-  triangulation.refine_global(5);
+  triangulation.refine_global(n_refinment_steps);
 
   std::cout << "Number of active cells: " << triangulation.n_active_cells()
             << std::endl;
@@ -175,10 +178,41 @@ Step3::output_results() const
   data_out.attach_dof_handler(dof_handler);
   data_out.add_data_vector(solution, "solution");
   data_out.build_patches();
-  const std::string filename = "data/solution.vtk";
-  std::ofstream     output(filename);
-  data_out.write_vtk(output);
-  std::cout << "Output written to " << filename << std::endl;
+
+  // The .h5 holds the arrays, the .xdmf describes them for ParaView; open the
+  // .xdmf. It refers to the .h5 by name only, relative to its own folder.
+  const std::string output_dir = "data/tutorial_03/";
+  const std::string basename =
+    "solution_" + std::to_string(n_refinment_steps);
+  const std::string filename_h5 = output_dir + basename + ".h5";
+
+  DataOutBase::DataOutFilterFlags flags(true, true);
+  DataOutBase::DataOutFilter      data_filter(flags);
+  data_out.write_filtered_data(data_filter);
+  data_out.write_hdf5_parallel(data_filter, filename_h5, MPI_COMM_WORLD);
+
+  const DataOutBase::XDMFEntry xdmf_entry =
+    data_out.create_xdmf_entry(data_filter,
+                               basename + ".h5",
+                               /*time = */ 0.,
+                               MPI_COMM_WORLD);
+  data_out.write_xdmf_file({xdmf_entry},
+                           output_dir + basename + ".xdmf",
+                           MPI_COMM_WORLD);
+
+  HDF5::File     data_file(filename_h5,
+                           HDF5::File::FileAccessMode::open,
+                           MPI_COMM_WORLD);
+  Vector<double> point_value(1);
+  point_value[0] =
+    VectorTools::point_value(dof_handler, solution, Point<2>(1. / 3, 1. / 3));
+  data_file.write_dataset("point_value", point_value);
+  Vector<double> mean_value(1);
+  mean_value[0] = VectorTools::compute_mean_value(dof_handler,
+                                                  QGauss<2>(fe.degree + 1),
+                                                  solution,
+                                                  0);
+  data_file.write_dataset("mean_value", mean_value);
 }
 
 void
@@ -192,9 +226,14 @@ Step3::run()
 }
 
 int
-main()
+main(int argc, char *argv[])
 {
-  Step3 poisson_problem;
-  poisson_problem.run();
+  Utilities::MPI::MPI_InitFinalize mpi_initializations(argc, argv, 1);
+  // checks if argc > 1, ie if there are any arguments given
+  // if there are, convert argv[1] to int and pass to n_refinments; 9 is the
+  // default number
+  const unsigned int n_refinments =
+    (argc > 1) ? Utilities::string_to_int(argv[1]) : 9;
+  Step3 poisson_problem(n_refinments);
   return 0;
 }

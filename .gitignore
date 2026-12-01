@@ -5,6 +5,8 @@ box.sif
 *.vtu
 *.pvtu
 *.vtk
+*.h5
+*.xdmf
 data/slurm-*.out
 code-gallery/
 compile_commands.json
