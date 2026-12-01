@@ -163,7 +163,7 @@ Step3::assemble_system()
 void
 Step3::solve()
 {
-  SolverControl            solver_control(1000, 1e-6 * system_rhs.l2_norm());
+  SolverControl            solver_control(10000, 1e-6 * system_rhs.l2_norm());
   SolverCG<Vector<double>> solver(solver_control);
   solver.solve(system_matrix, solution, system_rhs, PreconditionIdentity());
 
@@ -182,8 +182,7 @@ Step3::output_results() const
   // The .h5 holds the arrays, the .xdmf describes them for ParaView; open the
   // .xdmf. It refers to the .h5 by name only, relative to its own folder.
   const std::string output_dir = "data/tutorial_03/";
-  const std::string basename =
-    "solution_" + std::to_string(n_refinment_steps);
+  const std::string basename = "solution_" + std::to_string(n_refinment_steps);
   const std::string filename_h5 = output_dir + basename + ".h5";
 
   DataOutBase::DataOutFilterFlags flags(true, true);
@@ -191,11 +190,10 @@ Step3::output_results() const
   data_out.write_filtered_data(data_filter);
   data_out.write_hdf5_parallel(data_filter, filename_h5, MPI_COMM_WORLD);
 
-  const DataOutBase::XDMFEntry xdmf_entry =
-    data_out.create_xdmf_entry(data_filter,
-                               basename + ".h5",
-                               /*time = */ 0.,
-                               MPI_COMM_WORLD);
+  const XDMFEntry xdmf_entry = data_out.create_xdmf_entry(data_filter,
+                                                          basename + ".h5",
+                                                          /*time = */ 0.,
+                                                          MPI_COMM_WORLD);
   data_out.write_xdmf_file({xdmf_entry},
                            output_dir + basename + ".xdmf",
                            MPI_COMM_WORLD);
@@ -235,5 +233,6 @@ main(int argc, char *argv[])
   const unsigned int n_refinments =
     (argc > 1) ? Utilities::string_to_int(argv[1]) : 9;
   Step3 poisson_problem(n_refinments);
+  poisson_problem.run();
   return 0;
 }
