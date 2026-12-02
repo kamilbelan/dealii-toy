@@ -113,9 +113,10 @@ Step4<dim>::make_grid()
   GridGenerator::hyper_cube(triangulation, -1, 1);
   triangulation.refine_global(5);
 
-  std::cout << "Number of active cells:" << triangulation.n_active_cells()
+  std::cout << "Number of active cells: " << triangulation.n_active_cells()
             << std::endl
-            << "Total number of cells" << triangulation.n_cells() << std::endl;
+            << "Total number of cells: " << triangulation.n_cells()
+            << std::endl;
 }
 
 template <int dim>
@@ -123,7 +124,7 @@ void
 Step4<dim>::setup_system()
 {
   dof_handler.distribute_dofs(fe);
-  std::cout << "Number of degrees of freedom" << dof_handler.n_dofs()
+  std::cout << "Number of degrees of freedom " << dof_handler.n_dofs()
             << std::endl;
 
   DynamicSparsityPattern dsp(dof_handler.n_dofs());
@@ -211,7 +212,7 @@ Step4<dim>::solve()
   SolverCG<Vector<double>> solver(solver_control);
   solver.solve(system_matrix, solution, system_rhs, PreconditionIdentity());
   std::cout << " " << solver_control.last_step()
-            << "CG iterations needed to obtain convergence." << std::endl;
+            << " CG iterations needed to obtain convergence." << std::endl;
 }
 
 template <int dim>
@@ -234,7 +235,8 @@ template <int dim>
 void
 Step4<dim>::run()
 {
-  std::cout << "Solving problem in " << dim << "space dimensions." << std::endl;
+  std::cout << "Solving problem in " << dim << " space dimensions."
+            << std::endl;
   make_grid();
   setup_system();
   assemble_system();
