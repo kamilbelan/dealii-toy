@@ -163,33 +163,32 @@ Step4<dim>::assemble_system()
       cell_rhs    = 0;
       for (const unsigned int q_index : fe_values.quadrature_point_indices())
         {
+          const auto &x_q = fe_values.quadrature_point(
+            q_index); // the point x_q corresponding to index q_index
           for (const unsigned int i : fe_values.dof_indices())
             {
               for (const unsigned int j : fe_values.dof_indices())
-                {
-                  cell_matrix(i, j) +=
-                    (fe_values.shape_grad(i, q_index)) * // grad phi_i(x_q)
-                    fe_values.shape_grad(j, q_index) *   // grad phi_j(x_q)
-                    fe_values.JxW(q_index);              // measure
+                cell_matrix(i, j) +=
+                  (fe_values.shape_grad(i, q_index)) * // grad phi_i(x_q)
+                  fe_values.shape_grad(j, q_index) *   // grad phi_j(x_q)
+                  fe_values.JxW(q_index);              // measure
 
-                  const auto &x_q = fe_values.quadrature_point(
-                    q_index); // the point x_q corresponding to index q_index
-                  cell_rhs(i) +=
-                    (fe_values.shape_value(i, q_index) * right_hand_side(x_q) *
-                     fe_values.JxW(q_index));
-                }
-              cell->get_dof_indices(local_dof_indices);
-              for (const unsigned int i : fe_values.dof_indices())
-                {
-                  for (const unsigned int j : fe_values.dof_indices())
-                    {
-                      system_matrix.add(local_dof_indices[i],
-                                        local_dof_indices[j],
-                                        cell_matrix(i, j));
-                      system_rhs(local_dof_indices[i]) += cell_rhs(i);
-                    }
-                }
+              cell_rhs(i) +=
+                (fe_values.shape_value(i, q_index) *
+                 right_hand_side.value(x_q) * fe_values.JxW(q_index));
             }
+        }
+
+      // scatter the finished cell contributions once per cell
+      cell->get_dof_indices(local_dof_indices);
+      for (const unsigned int i : fe_values.dof_indices())
+        {
+          for (const unsigned int j : fe_values.dof_indices())
+            system_matrix.add(local_dof_indices[i],
+                              local_dof_indices[j],
+                              cell_matrix(i, j));
+
+          system_rhs(local_dof_indices[i]) += cell_rhs(i);
         }
     }
 
@@ -243,8 +242,8 @@ Step4<dim>::run()
   output_results();
 }
 
-int int
-main(int argc, char *argv[])
+int
+main()
 {
   {
     Step4<2> poisson_problem_2d;
