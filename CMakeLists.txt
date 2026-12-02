@@ -16,7 +16,7 @@ endif()
 project(fem LANGUAGES CXX)
 
 # add_executable(${PROJECT_NAME} src/main.cc)
-add_executable(${PROJECT_NAME} src/tutorial_03.cc)
+add_executable(${PROJECT_NAME} src/tutorial_04.cc)
 # Include dirs, flags and the debug or release deal.II library, chosen by
 # CMAKE_BUILD_TYPE (the Makefile's MODE).
 deal_ii_setup_target(${PROJECT_NAME})
